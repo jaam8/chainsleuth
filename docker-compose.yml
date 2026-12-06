@@ -1,0 +1,78 @@
+x-app-env: &app-env
+  DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-chainsleuth}:${POSTGRES_PASSWORD:-chainsleuth}@db:5432/${POSTGRES_DB:-chainsleuth}
+  REDIS_URL: redis://redis:6379/0
+  SECRET_KEY: ${SECRET_KEY:-dev-only-secret-change-me-0123456789abcdef}
+  CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+  LOGIN_RATE_LIMIT: ${LOGIN_RATE_LIMIT:-5/minute}
+  ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+  ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+  ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+
+services:
+  app:
+    build: .
+    image: chainsleuth:local
+    ports:
+      - "8000:8000"
+    environment: *app-env
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    restart: unless-stopped
+
+  worker:
+    image: chainsleuth:local
+    command: celery -A app.core.celery_app:celery_app worker --loglevel=info
+    environment: *app-env
+    depends_on:
+      app:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  beat:
+    image: chainsleuth:local
+    command: celery -A app.core.celery_app:celery_app beat --loglevel=info --schedule=/tmp/celerybeat-schedule
+    environment: *app-env
+    depends_on:
+      app:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-chainsleuth}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-chainsleuth}
+      POSTGRES_DB: ${POSTGRES_DB:-chainsleuth}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
