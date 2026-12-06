@@ -1,9 +1,11 @@
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from sqlalchemy import text
@@ -98,3 +100,18 @@ app.include_router(investigations_router)
 app.include_router(trace_router)
 app.include_router(alerts_router)
 app.include_router(trading_router)
+
+
+@app.get("/", include_in_schema=False)
+def index():
+    return RedirectResponse("/ui/")
+
+
+class UIFiles(StaticFiles):
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+app.mount("/ui", UIFiles(directory=Path(__file__).parent / "static", html=True), name="ui")
