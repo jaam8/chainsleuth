@@ -9,3 +9,7 @@ __pycache__
 tests
 screenshots
 docs
+frontend/node_modules
+frontend/dist
+app/webui
+.playwright-mcp

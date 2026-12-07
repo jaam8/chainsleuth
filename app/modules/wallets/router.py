@@ -71,10 +71,12 @@ def wallet_transactions(
     wallet_id: int,
     db: DbSession,
     _: CurrentUser,
-    limit: int = Query(25, ge=1, le=50),
+    limit: int = Query(25, ge=1, le=200),
+    asset: str | None = None,
+    days: int | None = Query(None, ge=1, le=365),
 ):
     wallet = service.get_wallet(db, wallet_id)
-    return service.fetch_transfers(wallet, limit)
+    return service.fetch_transfers(wallet, limit, asset, days)
 
 
 @router.get("/{wallet_id}/snapshots", response_model=list[SnapshotOut])
@@ -83,5 +85,6 @@ def wallet_snapshots(
     db: DbSession,
     _: CurrentUser,
     limit: int = Query(50, ge=1, le=500),
+    asset: str | None = None,
 ):
-    return service.list_snapshots(db, wallet_id, limit)
+    return service.list_snapshots(db, wallet_id, limit, asset)

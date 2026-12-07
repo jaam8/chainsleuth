@@ -9,6 +9,7 @@ from app.modules.wallets.schemas import WalletOut
 
 class WatchCreate(BaseModel):
     wallet_id: int
+    asset: str | None = None
     threshold: Decimal = Field(gt=0)
 
 
@@ -16,6 +17,7 @@ class WatchOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    asset: str
     threshold: Decimal
     created_at: datetime
     wallet: WalletOut

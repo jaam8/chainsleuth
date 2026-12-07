@@ -1,10 +1,15 @@
 from fastapi import APIRouter, Query
 
-from app.core.deps import AdminUser, DbSession
+from app.core.deps import AdminUser, CurrentUser, DbSession
 from app.modules.users import service
-from app.modules.users.schemas import UserOut, UserUpdate
+from app.modules.users.schemas import ProfileUpdate, UserOut, UserUpdate
 
 router = APIRouter(prefix="/users", tags=["users"])
+
+
+@router.patch("/me", response_model=UserOut)
+def update_profile(data: ProfileUpdate, db: DbSession, user: CurrentUser):
+    return service.update_profile(db, user, data)
 
 
 @router.get("", response_model=list[UserOut])

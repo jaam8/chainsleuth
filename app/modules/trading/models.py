@@ -1,6 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
-from enum import StrEnum
+from enum import IntEnum, StrEnum
 
 from sqlalchemy import DateTime, ForeignKey, Numeric, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -15,6 +15,15 @@ USD_AMOUNT = Numeric(20, 8)
 class Asset(StrEnum):
     BTC = "BTC"
     ETH = "ETH"
+
+
+class Granularity(IntEnum):
+    MINUTE = 60
+    FIVE_MINUTES = 300
+    FIFTEEN_MINUTES = 900
+    HOUR = 3600
+    SIX_HOURS = 21600
+    DAY = 86400
 
 
 class Side(StrEnum):

@@ -54,19 +54,56 @@ class PositionOut(BaseModel):
     amount: Decimal
     price: Decimal
     value_usd: Decimal
+    avg_price: Decimal | None
+    pnl_usd: Decimal
+    pnl_pct: Decimal | None
 
 
 class PortfolioOut(BaseModel):
     usd_balance: Decimal
     positions: list[PositionOut]
     equity_usd: Decimal
+    starting_balance_usd: Decimal
+    pnl_usd: Decimal
+    pnl_pct: Decimal
 
 
 class LeaderboardEntry(BaseModel):
     rank: int
     username: str
     equity_usd: Decimal
+    return_pct: Decimal
 
 
 class PricesOut(BaseModel):
     prices: dict[Asset, Decimal]
+
+
+class CandleOut(BaseModel):
+    time: int
+    open: Decimal
+    high: Decimal
+    low: Decimal
+    close: Decimal
+    volume: Decimal
+
+
+class TickerOut(BaseModel):
+    asset: Asset
+    price: Decimal
+    open_24h: Decimal
+    high_24h: Decimal
+    low_24h: Decimal
+    volume_24h: Decimal
+    change_pct: Decimal
+
+
+class BookLevelOut(BaseModel):
+    price: Decimal
+    size: Decimal
+
+
+class BookOut(BaseModel):
+    bids: list[BookLevelOut]
+    asks: list[BookLevelOut]
+    spread: Decimal

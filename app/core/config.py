@@ -23,9 +23,16 @@ class Settings(BaseSettings):
     admin_password: str | None = None
 
     mempool_base_url: str = "https://mempool.space/api"
+    bitcoin_fallback_url: str = "https://blockstream.info/api"
     blockscout_base_url: str = "https://eth.blockscout.com/api/v2"
+    ethereum_rpc_url: str = "https://ethereum-rpc.publicnode.com"
+    bnb_rpc_url: str = "https://bsc-rpc.publicnode.com"
+    ethereum_log_window: int = 5000
+    bnb_log_window: int = 9500
     coinbase_base_url: str = "https://api.coinbase.com/v2"
-    provider_timeout_seconds: float = 10.0
+    coinbase_exchange_url: str = "https://api.exchange.coinbase.com"
+    provider_timeout_seconds: float = 20.0
+    links_time_limit_seconds: float = 75.0
     cache_ttl_seconds: int = 60
     price_cache_ttl_seconds: int = 10
 

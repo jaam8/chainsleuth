@@ -18,9 +18,11 @@ def trace_address(
     depth: int = Query(1, ge=1, le=3),
     breadth: int = Query(5, ge=1, le=10),
     max_nodes: int = Query(40, ge=2, le=100),
+    asset: str | None = None,
+    days: int | None = Query(None, ge=1, le=365),
 ):
     try:
         normalized = normalize_address(chain, address)
     except ValueError as exc:
         raise BadRequest(str(exc)) from exc
-    return service.build_graph(db, chain, normalized, depth, breadth, max_nodes)
+    return service.build_graph(db, chain, normalized, depth, breadth, max_nodes, asset, days)

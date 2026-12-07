@@ -23,6 +23,8 @@ class TraceEdge(BaseModel):
 
 class TraceGraph(BaseModel):
     chain: Chain
+    asset: str
+    days: int | None = None
     root: str
     depth: int
     nodes: list[TraceNode]

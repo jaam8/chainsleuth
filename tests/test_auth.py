@@ -2,15 +2,16 @@ from app.core.security import verify_password
 from app.modules.users.models import User
 
 
-def register(client, username="alice", password="password123"):
+def register(client, name="alice", password="password123", domain="example.com"):
     return client.post(
-        "/auth/register",
-        json={"email": f"{username}@example.com", "username": username, "password": password},
+        "/auth/register", json={"email": f"{name}@{domain}", "password": password}
     )
 
 
-def login(client, username="alice", password="password123"):
-    return client.post("/auth/login", data={"username": username, "password": password})
+def login(client, name="alice", password="password123", domain="example.com"):
+    return client.post(
+        "/auth/login", data={"username": f"{name}@{domain}", "password": password}
+    )
 
 
 def test_register_hashes_password(client, db):
@@ -40,12 +41,41 @@ def test_login_returns_jwt_and_me_works(client):
     token = response.json()["access_token"]
     me = client.get("/auth/me", headers={"Authorization": f"Bearer {token}"})
     assert me.status_code == 200
-    assert me.json()["username"] == "alice"
+    assert me.json()["email"] == "alice@example.com"
 
 
-def test_login_by_email(client):
+def test_username_generated_from_email(client):
+    first = register(client, "alice")
+    second = register(client, "alice", domain="other.org")
+    assert first.json()["username"] == "alice"
+    assert second.json()["username"] == "alice2"
+
+
+def test_register_does_not_accept_or_require_username(client):
+    response = client.post(
+        "/auth/register", json={"email": "no.name@example.com", "password": "password123"}
+    )
+    assert response.status_code == 201
+    assert response.json()["username"] == "no.name"
+
+
+def test_login_is_case_insensitive_for_email(client):
     register(client)
-    assert login(client, "alice@example.com").status_code == 200
+    response = client.post(
+        "/auth/login", data={"username": "ALICE@Example.com", "password": "password123"}
+    )
+    assert response.status_code == 200
+
+
+def test_update_profile_name(client, auth, other_auth):
+    changed = client.patch("/users/me", json={"username": "Satoshi_Fan"}, headers=auth)
+    assert changed.status_code == 200
+    assert changed.json()["username"] == "satoshi_fan"
+    taken = client.patch("/users/me", json={"username": "bob"}, headers=other_auth)
+    assert taken.status_code == 200
+    clash = client.patch("/users/me", json={"username": "satoshi_fan"}, headers=other_auth)
+    assert clash.status_code == 409
+    assert client.patch("/users/me", json={"username": "x"}, headers=auth).status_code == 422
 
 
 def test_login_wrong_password(client):

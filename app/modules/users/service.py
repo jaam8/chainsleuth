@@ -1,38 +1,64 @@
 import logging
+import re
 
-from sqlalchemy import or_, select
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.errors import Conflict, NotFound
 from app.core.security import hash_password
 from app.modules.users.models import Role, User
-from app.modules.users.schemas import UserCreate, UserUpdate
+from app.modules.users.schemas import ProfileUpdate, UserCreate, UserUpdate
 
 logger = logging.getLogger(__name__)
 
 
-def get_by_login(db: Session, login: str) -> User | None:
-    login = login.strip().lower()
-    stmt = select(User).where(or_(User.email == login, User.username == login))
-    return db.scalars(stmt).first()
+def get_by_email(db: Session, email: str) -> User | None:
+    return db.scalars(select(User).where(User.email == email.strip().lower())).first()
 
 
-def create_user(db: Session, data: UserCreate, role: Role = Role.USER) -> User:
+def username_taken(db: Session, username: str) -> bool:
+    return db.scalars(select(User.id).where(User.username == username)).first() is not None
+
+
+def generate_username(db: Session, email: str) -> str:
+    local = email.split("@")[0].lower()
+    base = re.sub(r"[^a-z0-9_.-]", "", local)[:40]
+    if len(base) < 3:
+        base = (base + "user")[:40]
+    candidate = base
+    suffix = 1
+    while username_taken(db, candidate):
+        suffix += 1
+        candidate = f"{base}{suffix}"
+    return candidate
+
+
+def create_user(db: Session, data: UserCreate, role: Role = Role.USER, username: str | None = None) -> User:
     email = data.email.lower()
-    username = data.username.lower()
-    exists = db.scalars(
-        select(User).where(or_(User.email == email, User.username == username))
-    ).first()
-    if exists is not None:
-        raise Conflict("User with this email or username already exists")
+    if get_by_email(db, email) is not None:
+        raise Conflict("User with this email already exists")
     user = User(
         email=email,
-        username=username,
+        username=username or generate_username(db, email),
         password_hash=hash_password(data.password),
         role=role,
     )
     db.add(user)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise Conflict("User with this email already exists") from exc
+    return user
+
+
+def update_profile(db: Session, user: User, data: ProfileUpdate) -> User:
+    username = data.username.lower()
+    if username != user.username and username_taken(db, username):
+        raise Conflict("This name is already taken")
+    user.username = username
     db.commit()
     return user
 
@@ -59,7 +85,7 @@ def ensure_admin(db: Session) -> None:
     if not settings.admin_email or not settings.admin_password:
         return
     email = settings.admin_email.lower()
-    if get_by_login(db, email) is not None:
+    if get_by_email(db, email) is not None:
         return
     db.add(
         User(

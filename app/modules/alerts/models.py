@@ -18,11 +18,12 @@ class NotificationKind(StrEnum):
 
 class Watch(Base):
     __tablename__ = "watches"
-    __table_args__ = (UniqueConstraint("user_id", "wallet_id"),)
+    __table_args__ = (UniqueConstraint("user_id", "wallet_id", "asset"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     wallet_id: Mapped[int] = mapped_column(ForeignKey("wallets.id", ondelete="CASCADE"), index=True)
+    asset: Mapped[str] = mapped_column(String(20))
     threshold: Mapped[Decimal] = mapped_column(CRYPTO_AMOUNT)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 

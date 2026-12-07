@@ -5,7 +5,6 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
-from fastapi.staticfiles import StaticFiles
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from sqlalchemy import text
@@ -16,6 +15,7 @@ from app.core.config import get_settings
 from app.core.database import SessionLocal
 from app.core.errors import AppError
 from app.core.limiter import limiter
+from app.spa import SPAStaticFiles
 from app.modules.alerts.router import router as alerts_router
 from app.modules.auth.router import router as auth_router
 from app.modules.entities.router import router as entities_router
@@ -102,16 +102,13 @@ app.include_router(alerts_router)
 app.include_router(trading_router)
 
 
+WEBUI_DIR = Path(__file__).parent / "webui"
+
+
 @app.get("/", include_in_schema=False)
 def index():
-    return RedirectResponse("/ui/")
+    return RedirectResponse("/app/")
 
 
-class UIFiles(StaticFiles):
-    async def get_response(self, path, scope):
-        response = await super().get_response(path, scope)
-        response.headers["Cache-Control"] = "no-cache"
-        return response
-
-
-app.mount("/ui", UIFiles(directory=Path(__file__).parent / "static", html=True), name="ui")
+if WEBUI_DIR.is_dir():
+    app.mount("/app", SPAStaticFiles(directory=WEBUI_DIR, html=True), name="webui")

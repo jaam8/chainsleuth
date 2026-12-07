@@ -6,10 +6,10 @@ from app.modules.auth.schemas import Token
 from app.modules.users import service as users_service
 
 
-def authenticate(db: Session, login: str, password: str) -> Token:
-    user = users_service.get_by_login(db, login)
+def authenticate(db: Session, email: str, password: str) -> Token:
+    user = users_service.get_by_email(db, email)
     if user is None or not verify_password(password, user.password_hash):
-        raise Unauthorized("Incorrect login or password")
+        raise Unauthorized("Incorrect email or password")
     if not user.is_active:
         raise Forbidden("User is deactivated")
     return Token(access_token=create_access_token(user.id, user.role.value))

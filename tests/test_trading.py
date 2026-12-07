@@ -109,6 +109,7 @@ def test_leaderboard_ranks_by_equity(client, auth, other_auth, prices):
     board = client.get("/trading/leaderboard", headers=auth).json()
     assert [row["username"] for row in board] == ["alice", "bob"]
     assert Decimal(board[0]["equity_usd"]) == Decimal("11000")
+    assert Decimal(board[0]["return_pct"]) == Decimal("10.00")
     assert board[0]["rank"] == 1
 
 
@@ -118,3 +119,66 @@ def test_trading_requires_auth(client):
 
 def test_health(client):
     assert client.get("/health").json() == {"status": "ok"}
+
+
+def test_tickers(client, auth, prices):
+    tickers = client.get("/trading/tickers", headers=auth).json()
+    assert {t["asset"] for t in tickers} == {"BTC", "ETH"}
+    btc = client.get("/trading/market/BTC/ticker", headers=auth).json()
+    assert Decimal(btc["price"]) == Decimal("50000")
+    assert Decimal(btc["change_pct"]) == Decimal("5.26")
+
+
+def test_candles_ascending_and_limited(client, auth, prices):
+    response = client.get("/trading/market/BTC/candles?granularity=300&limit=50", headers=auth)
+    assert response.status_code == 200
+    candles = response.json()
+    assert len(candles) == 50
+    times = [c["time"] for c in candles]
+    assert times == sorted(times)
+
+
+def test_candles_reject_unknown_granularity(client, auth, prices):
+    assert client.get("/trading/market/BTC/candles?granularity=7", headers=auth).status_code == 422
+    assert client.get("/trading/market/DOGE/candles", headers=auth).status_code == 422
+
+
+def test_order_book_has_spread(client, auth, prices):
+    book = client.get("/trading/market/ETH/book?depth=5", headers=auth).json()
+    assert len(book["bids"]) == 5 and len(book["asks"]) == 5
+    assert Decimal(book["spread"]) == Decimal("2")
+
+
+def test_market_data_requires_auth(client):
+    assert client.get("/trading/tickers").status_code == 401
+    assert client.get("/trading/market/BTC/candles").status_code == 401
+
+
+def test_portfolio_reports_pnl(client, auth, prices):
+    place(client, auth, quantity="0.1")
+    prices.prices["BTC"] = Decimal("60000")
+    portfolio = client.get("/trading/portfolio", headers=auth).json()
+    position = portfolio["positions"][0]
+    assert Decimal(position["avg_price"]) == Decimal("50000")
+    assert Decimal(position["pnl_usd"]) == Decimal("1000")
+    assert Decimal(position["pnl_pct"]) == Decimal("20.00")
+    assert Decimal(portfolio["pnl_usd"]) == Decimal("1000")
+    assert Decimal(portfolio["pnl_pct"]) == Decimal("10.00")
+
+
+def test_average_cost_after_partial_sell(client, auth, prices):
+    place(client, auth, quantity="0.1")
+    prices.prices["BTC"] = Decimal("40000")
+    place(client, auth, quantity="0.1")
+    prices.prices["BTC"] = Decimal("45000")
+    place(client, auth, side="sell", quantity="0.05")
+    position = client.get("/trading/portfolio", headers=auth).json()["positions"][0]
+    assert Decimal(position["avg_price"]) == Decimal("45000")
+    assert amount(position["amount"]) == amount("0.15")
+
+
+def test_spot_prices_for_wallet_valuation(client, auth, prices):
+    spot = client.get("/trading/spot", headers=auth).json()
+    assert set(spot) == {"BTC", "ETH", "BNB", "LINK", "CAKE"}
+    assert Decimal(spot["BNB"]) == Decimal("600")
+    assert client.get("/trading/spot").status_code == 401

@@ -1,15 +1,20 @@
+from decimal import Decimal
+
 from fastapi import APIRouter, Query
 
 from app.core.celery_app import safe_delay
 from app.core.deps import CurrentUser, DbSession
 from app.modules.trading import service
-from app.modules.trading.models import OrderStatus, OrderType
+from app.modules.trading.models import Asset, Granularity, OrderStatus, OrderType
 from app.modules.trading.schemas import (
+    BookOut,
+    CandleOut,
     LeaderboardEntry,
     OrderCreate,
     OrderOut,
     PortfolioOut,
     PricesOut,
+    TickerOut,
     TradeOut,
 )
 from app.tasks.trading import notify_order_filled
@@ -20,6 +25,36 @@ router = APIRouter(prefix="/trading", tags=["trading"])
 @router.get("/prices", response_model=PricesOut)
 def prices(_: CurrentUser):
     return PricesOut(prices=service.get_prices())
+
+
+@router.get("/spot", response_model=dict[str, Decimal])
+def spot(_: CurrentUser):
+    return service.get_spot_prices()
+
+
+@router.get("/tickers", response_model=list[TickerOut])
+def tickers(_: CurrentUser):
+    return service.get_tickers()
+
+
+@router.get("/market/{asset}/ticker", response_model=TickerOut)
+def ticker(asset: Asset, _: CurrentUser):
+    return service.get_ticker(asset)
+
+
+@router.get("/market/{asset}/candles", response_model=list[CandleOut])
+def candles(
+    asset: Asset,
+    _: CurrentUser,
+    granularity: Granularity = Granularity.HOUR,
+    limit: int = Query(200, ge=10, le=300),
+):
+    return service.get_candles(asset, int(granularity), limit)
+
+
+@router.get("/market/{asset}/book", response_model=BookOut)
+def book(asset: Asset, _: CurrentUser, depth: int = Query(12, ge=1, le=50)):
+    return service.get_book(asset, depth)
 
 
 @router.get("/portfolio", response_model=PortfolioOut)

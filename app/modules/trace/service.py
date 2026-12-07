@@ -4,6 +4,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.assets import clamp_days, resolve_coin
 from app.core.chains import Chain
 from app.modules.trace.schemas import TraceEdge, TraceGraph, TraceNode
 from app.modules.wallets.models import Wallet
@@ -12,6 +13,7 @@ from app.providers.base import Transfer
 
 COINBASE = "coinbase"
 TRANSFERS_PER_NODE = 50
+DEEP_TRANSFERS_PER_NODE = 100
 MAX_WORKERS = 5
 
 EdgeMap = dict[tuple[str, str], list]
@@ -49,8 +51,11 @@ def rank_counterparties(address: str, edges: EdgeMap) -> list[str]:
 
 
 def build_graph(
-    db: Session, chain: Chain, address: str, depth: int, breadth: int, max_nodes: int
+    db: Session, chain: Chain, address: str, depth: int, breadth: int, max_nodes: int, asset: str | None = None, days: int | None = None
 ) -> TraceGraph:
+    coin = resolve_coin(chain, asset)
+    days = clamp_days(chain, coin, days)
+    per_node = DEEP_TRANSFERS_PER_NODE if days else TRANSFERS_PER_NODE
     provider = registry.get_chain_provider(chain)
     depths: dict[str, int] = {address: 0}
     collected: EdgeMap = {}
@@ -62,7 +67,7 @@ def build_graph(
             break
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
             fetched = list(
-                pool.map(lambda a: provider.get_transfers(a, TRANSFERS_PER_NODE), frontier)
+                pool.map(lambda a: provider.get_transfers(a, per_node, coin.symbol, days), frontier)
             )
         next_frontier: list[str] = []
         for node, transfers in zip(frontier, fetched):
@@ -95,6 +100,8 @@ def build_graph(
     ]
     return TraceGraph(
         chain=chain,
+        asset=coin.symbol,
+        days=days,
         root=address,
         depth=depth,
         nodes=nodes,

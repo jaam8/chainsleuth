@@ -31,6 +31,11 @@ class EntityBrief(BaseModel):
     category: EntityCategory
 
 
+class AssetBalance(BaseModel):
+    asset: str
+    balance: Decimal
+
+
 class WalletOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -39,7 +44,9 @@ class WalletOut(BaseModel):
     address: str
     label: str | None
     entity: EntityBrief | None
+    native_asset: str
     balance: Decimal
+    balances: list[AssetBalance]
     tx_count: int
     last_synced_at: datetime | None
     created_at: datetime
@@ -48,11 +55,13 @@ class WalletOut(BaseModel):
 class SnapshotOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
+    asset: str
     balance: Decimal
     taken_at: datetime
 
 
 class TransferOut(BaseModel):
+    asset: str | None = None
     txid: str
     timestamp: datetime | None
     sources: dict[str, Decimal]

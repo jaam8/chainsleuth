@@ -4,6 +4,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.assets import resolve_coin
 from app.core.errors import Conflict, NotFound
 from app.modules.alerts.models import Notification, NotificationKind, Watch
 from app.modules.alerts.schemas import WatchCreate
@@ -11,15 +12,17 @@ from app.modules.wallets.models import Wallet
 
 
 def create_watch(db: Session, user_id: int, data: WatchCreate) -> Watch:
-    if db.get(Wallet, data.wallet_id) is None:
+    wallet = db.get(Wallet, data.wallet_id)
+    if wallet is None:
         raise NotFound("Wallet not found")
-    watch = Watch(user_id=user_id, wallet_id=data.wallet_id, threshold=data.threshold)
+    coin = resolve_coin(wallet.chain, data.asset)
+    watch = Watch(user_id=user_id, wallet_id=wallet.id, asset=coin.symbol, threshold=data.threshold)
     db.add(watch)
     try:
         db.commit()
     except IntegrityError as exc:
         db.rollback()
-        raise Conflict("Wallet is already watched") from exc
+        raise Conflict(f"You already watch {coin.symbol} on this wallet") from exc
     return watch
 
 
@@ -49,21 +52,21 @@ def notify(
     return notification
 
 
-def evaluate_watches(db: Session, wallet: Wallet, previous_balance: Decimal) -> int:
-    delta = wallet.balance - previous_balance
-    if delta == 0:
-        return 0
+def evaluate_watches(db: Session, wallet: Wallet, previous: dict[str, Decimal]) -> int:
+    current = {row["asset"]: row["balance"] for row in wallet.balances}
     stmt = select(Watch).where(Watch.wallet_id == wallet.id)
     created = 0
     for watch in db.scalars(stmt).unique():
-        if abs(delta) >= watch.threshold:
-            direction = "increased" if delta > 0 else "decreased"
-            message = (
-                f"{wallet.chain.value.upper()} wallet {wallet.address} balance {direction} "
-                f"by {abs(delta).normalize():f} to {wallet.balance.normalize():f}"
-            )
-            notify(db, watch.user_id, NotificationKind.WALLET_MOVEMENT, message, wallet.id)
-            created += 1
+        delta = current.get(watch.asset, Decimal(0)) - previous.get(watch.asset, Decimal(0))
+        if delta == 0 or abs(delta) < watch.threshold:
+            continue
+        direction = "increased" if delta > 0 else "decreased"
+        message = (
+            f"{watch.asset} on {wallet.chain.value.upper()} wallet {wallet.address} {direction} "
+            f"by {abs(delta).normalize():f} to {current[watch.asset].normalize():f}"
+        )
+        notify(db, watch.user_id, NotificationKind.WALLET_MOVEMENT, message, wallet.id)
+        created += 1
     return created
 
 

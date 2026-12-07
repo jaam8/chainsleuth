@@ -4,11 +4,12 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.assets import clamp_days, resolve_coin
 from app.core.chains import Chain
 from app.core.errors import NotFound
 from app.core.utils import utcnow
 from app.modules.entities.models import Entity
-from app.modules.wallets.models import BalanceSnapshot, Wallet
+from app.modules.wallets.models import BalanceSnapshot, Wallet, WalletBalance
 from app.modules.wallets.schemas import WalletCreate, WalletUpdate
 from app.providers import registry
 from app.providers.base import Transfer
@@ -74,27 +75,43 @@ def update_wallet(db: Session, wallet_id: int, data: WalletUpdate) -> Wallet:
     return wallet
 
 
-def sync(db: Session, wallet: Wallet) -> tuple[Decimal, bool]:
-    previous_balance = wallet.balance
+def balances_map(wallet: Wallet) -> dict[str, Decimal]:
+    return {row["asset"]: row["balance"] for row in wallet.balances}
+
+
+def sync(db: Session, wallet: Wallet) -> tuple[dict[str, Decimal], bool]:
+    previous = balances_map(wallet)
     was_synced = wallet.last_synced_at is not None
     info = registry.get_chain_provider(wallet.chain).get_address_info(wallet.address)
     wallet.balance = info.balance
     wallet.tx_count = info.tx_count
     wallet.last_synced_at = utcnow()
-    db.add(BalanceSnapshot(wallet_id=wallet.id, balance=info.balance))
+    db.add(BalanceSnapshot(wallet_id=wallet.id, asset=wallet.native_asset, balance=info.balance))
+    if info.tokens is not None:
+        existing = {row.asset: row for row in wallet.token_balances}
+        for symbol, amount in info.tokens.items():
+            row = existing.get(symbol)
+            if row is None:
+                wallet.token_balances.append(WalletBalance(asset=symbol, balance=amount))
+            else:
+                row.balance = amount
+            db.add(BalanceSnapshot(wallet_id=wallet.id, asset=symbol, balance=amount))
     db.commit()
-    return previous_balance, was_synced
+    return previous, was_synced
 
 
-def fetch_transfers(wallet: Wallet, limit: int) -> list[Transfer]:
-    return registry.get_chain_provider(wallet.chain).get_transfers(wallet.address, limit)
+def fetch_transfers(wallet: Wallet, limit: int, asset: str | None, days: int | None = None) -> list[Transfer]:
+    coin = resolve_coin(wallet.chain, asset)
+    provider = registry.get_chain_provider(wallet.chain)
+    return provider.get_transfers(wallet.address, limit, coin.symbol, clamp_days(wallet.chain, coin, days))
 
 
-def list_snapshots(db: Session, wallet_id: int, limit: int) -> list[BalanceSnapshot]:
-    get_wallet(db, wallet_id)
+def list_snapshots(db: Session, wallet_id: int, limit: int, asset: str | None) -> list[BalanceSnapshot]:
+    wallet = get_wallet(db, wallet_id)
+    coin = resolve_coin(wallet.chain, asset)
     stmt = (
         select(BalanceSnapshot)
-        .where(BalanceSnapshot.wallet_id == wallet_id)
+        .where(BalanceSnapshot.wallet_id == wallet_id, BalanceSnapshot.asset == coin.symbol)
         .order_by(BalanceSnapshot.taken_at.desc(), BalanceSnapshot.id.desc())
         .limit(limit)
     )

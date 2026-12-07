@@ -1,24 +1,44 @@
-from datetime import UTC, datetime
+import time
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import httpx
 
+from app.core.assets import resolve_coin
 from app.core.chains import Chain
+from app.core.errors import ProviderError
 from app.providers.base import AddressInfo, Transfer
-from app.providers.http import get_json
+from app.providers.http import get_json, timeout as http_timeout
 
 SATOSHI = Decimal(10) ** 8
 NAME = "mempool.space"
 
 
+QUARANTINE_SECONDS = 300
+
+
 class MempoolProvider:
     chain = Chain.BTC
 
-    def __init__(self, base_url: str, timeout: float):
-        self._client = httpx.Client(base_url=base_url, timeout=timeout)
+    def __init__(self, base_url: str, timeout: float, fallback_urls: tuple[str, ...] = ()):
+        self._clients = [httpx.Client(base_url=url, timeout=http_timeout(timeout)) for url in (base_url, *fallback_urls)]
+        self._quarantined_until = [0.0] * len(self._clients)
+
+    def _get(self, path: str):
+        now = time.monotonic()
+        order = sorted(range(len(self._clients)), key=lambda i: (self._quarantined_until[i] > now, i))
+        last: ProviderError | None = None
+        for index in order:
+            try:
+                return get_json(self._clients[index], path, NAME)
+            except ProviderError as exc:
+                self._quarantined_until[index] = time.monotonic() + QUARANTINE_SECONDS
+                last = exc
+        assert last is not None
+        raise last
 
     def get_address_info(self, address: str) -> AddressInfo:
-        data = get_json(self._client, f"/address/{address}", NAME)
+        data = self._get(f"/address/{address}")
         chain_stats = data["chain_stats"]
         mempool_stats = data["mempool_stats"]
         sats = (
@@ -32,9 +52,26 @@ class MempoolProvider:
             tx_count=chain_stats["tx_count"] + mempool_stats["tx_count"],
         )
 
-    def get_transfers(self, address: str, limit: int) -> list[Transfer]:
-        data = get_json(self._client, f"/address/{address}/txs", NAME)
-        return [self._parse(tx) for tx in data[:limit]]
+    def get_transfers(
+        self, address: str, limit: int, asset: str | None = None, days: int | None = None
+    ) -> list[Transfer]:
+        resolve_coin(Chain.BTC, asset)
+        cutoff = datetime.now(UTC) - timedelta(days=days) if days else None
+        collected: list[dict] = []
+        page = self._get(f"/address/{address}/txs")
+        while page:
+            collected.extend(page)
+            confirmed = [tx for tx in page if tx.get("status", {}).get("block_time")]
+            if len(collected) >= limit or not confirmed:
+                break
+            oldest = datetime.fromtimestamp(confirmed[-1]["status"]["block_time"], UTC)
+            if cutoff is not None and oldest < cutoff:
+                break
+            page = self._get(f"/address/{address}/txs/chain/{confirmed[-1]['txid']}")
+        transfers = [self._parse(tx) for tx in collected[:limit]]
+        if cutoff is not None:
+            transfers = [t for t in transfers if t.timestamp is None or t.timestamp >= cutoff]
+        return transfers
 
     @staticmethod
     def _parse(tx: dict) -> Transfer:

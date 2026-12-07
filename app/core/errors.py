@@ -28,3 +28,7 @@ class Conflict(AppError):
 
 class ProviderError(AppError):
     status_code = 502
+
+
+class NotSupported(AppError):
+    status_code = 501
