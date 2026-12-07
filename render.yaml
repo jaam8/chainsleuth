@@ -19,7 +19,7 @@ services:
       - key: EMBED_WORKER
         value: "true"
       - key: CORS_ORIGINS
-        value: https://chainsleuth.onrender.com
+        value: https://chainsleuth-np7k.onrender.com
       - key: ADMIN_EMAIL
         value: admin@example.com
       - key: ADMIN_PASSWORD
